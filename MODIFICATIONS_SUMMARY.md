@@ -6,18 +6,18 @@
 ## 1. 功耗优化修改
 
 ### 1.1 硬件时钟优化
-- **XCLK频率降低**: 从20MHz降至10MHz (CameraWebServer-1.ino:45)
-- **CPU频率降低**: 从240MHz降至80MHz (CameraWebServer-1.ino:21)
+- **XCLK频率降低**: 从20MHz降至10MHz (CameraWebServer-2.ino:45)
+- **CPU频率降低**: 从240MHz降至80MHz (CameraWebServer-2.ino:21)
 - 这两项修改可显著降低系统功耗
 
 ### 1.2 WiFi省电模式
-- **WiFi省电**: 启用最大省电模式 `WIFI_PS_MAX_MODEM` (CameraWebServer-1.ino:112)
+- **WiFi省电**: 启用最大省电模式 `WIFI_PS_MAX_MODEM` (CameraWebServer-2.ino:112)
 - 在低延迟要求的场景下可进一步降低功耗
 
 ### 1.3 内存优化
-- **单缓冲区**: 将帧缓冲区从2个改为1个 (CameraWebServer-1.ino:56,59)
-- **分辨率优化**: 默认分辨率从UXGA改为VGA (640x480) (CameraWebServer-1.ino:46)
-- **JPEG质量调整**: 从12调至15，降低处理功耗但质量仍可接受 (CameraWebServer-1.ino:50,56)
+- **单缓冲区**: 将帧缓冲区从2个改为1个 (CameraWebServer-2.ino:56,59)
+- **分辨率优化**: 默认分辨率从UXGA改为VGA (640x480) (CameraWebServer-2.ino:46)
+- **JPEG质量调整**: 从12调至15，降低处理功耗但质量仍可接受 (CameraWebServer-2.ino:50,56)
 
 ## 2. 帧率控制功能
 
@@ -98,7 +98,7 @@
 ### 8.2 访问界面
 1. 连接WiFi后获取IP地址
 2. 浏览器访问 `http://[IP地址]/`
-3. 使用新的控制界面调整设置
+3. 使用控制界面调整设置
 
 ### 8.3 API调用示例
 ```
@@ -128,8 +128,6 @@ GET /status             # 获取当前状态
 - ✅ 精确帧率控制（1-30 FPS可调）
 - ✅ 零开销图像旋转（CSS实现）
 - ✅ 保留原有功能兼容性
-- ✅ 响应式Web界面
-- ✅ 实时状态监控
-- ✅ 中文本地化
+
 
 此次修改既满足了10Hz帧率的低功耗需求，又增强了系统的可配置性和易用性。

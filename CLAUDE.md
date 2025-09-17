@@ -15,19 +15,19 @@ ESP32 Camera Web Server - An Arduino-based camera streaming application for ESP3
 4. Set Flash Mode according to board requirements (see ci.json)
 
 ### Compilation
-- Open CameraWebServer-1.ino in Arduino IDE
+- Open CameraWebServer-2.ino in Arduino IDE
 - Verify/Compile: Arduino IDE Menu → Sketch → Verify/Compile (Ctrl+R / Cmd+R)
 - Upload: Arduino IDE Menu → Sketch → Upload (Ctrl+U / Cmd+U)
 
 ### Board Configuration
 - Camera model selection is done in `board_config.h` by uncommenting the appropriate `#define CAMERA_MODEL_*` line
 - Currently configured for: ESP_EYE board (has PSRAM)
-- WiFi credentials are hardcoded in `CameraWebServer-1.ino` lines 12-13
+- WiFi credentials are hardcoded in `CameraWebServer-2.ino` lines 12-13
 
 ## Architecture and Key Components
 
 ### Main Files Structure
-- **CameraWebServer-1.ino**: Entry point, handles WiFi connection and camera initialization. Sets up the camera configuration and starts the web server.
+- **CameraWebServer-2.ino**: Entry point, handles WiFi connection and camera initialization. Sets up the camera configuration and starts the web server.
 - **app_httpd.cpp**: Core HTTP server implementation providing REST endpoints and streaming functionality. Contains `startCameraServer()` (line 670) and `setupLedFlash()` (line 842).
 - **board_config.h**: Board selection configuration - determines which camera model pins to use.
 - **camera_pins.h**: Pin mappings for different ESP32 camera boards (WROVER, ESP_EYE, M5STACK variants, etc.)

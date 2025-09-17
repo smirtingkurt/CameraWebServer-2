@@ -21,6 +21,123 @@
 #include "camera_index.h"
 #include "board_config.h"
 
+// 增强版Web界面HTML内容
+static const char enhanced_index_html[] = R"rawliteral(
+<!DOCTYPE html>
+<html>
+<head>
+    <title>ESP32-CAM Enhanced Control</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background: #f0f0f0; }
+        .container { max-width: 1200px; margin: 0 auto; background: white; padding: 20px; border-radius: 10px; }
+        .controls { display: flex; flex-wrap: wrap; gap: 20px; margin-bottom: 20px; }
+        .control-group { background: #f9f9f9; padding: 15px; border-radius: 5px; min-width: 200px; }
+        .control-group h3 { margin-top: 0; color: #333; }
+        select, button { padding: 8px; margin: 5px 0; font-size: 14px; }
+        button { background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; }
+        button:hover { background: #0056b3; }
+        .video-container { text-align: center; margin: 20px 0; }
+        #stream { max-width: 100%; height: auto; border: 2px solid #ddd; border-radius: 5px; display: none; }
+        #stream.show { display: block; }
+        .status { background: #e9ecef; padding: 10px; border-radius: 5px; margin: 10px 0; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>ESP32-CAM Enhanced Control Panel</h1>
+        <div class="controls">
+            <div class="control-group">
+                <h3>Frame Rate Control</h3>
+                <select id="fps-select">
+                    <option value="3">3 FPS (超低功耗)</option>
+                    <option value="5">5 FPS (低功耗)</option>
+                    <option value="10" selected>10 FPS (推荐)</option>
+                    <option value="15">15 FPS (中等)</option>
+                    <option value="30">30 FPS (高性能)</option>
+                </select>
+                <button onclick="setFramerate()">Apply FPS</button>
+                <div class="status" id="fps-status">Current: 10 FPS</div>
+            </div>
+            <div class="control-group">
+                <h3>Camera Controls</h3>
+                <button id="stream-btn" onclick="toggleStream()">Start Stream</button>
+                <button onclick="captureImage()">Capture Image</button>
+                <button onclick="refreshStatus()">Refresh Status</button>
+                <div class="status" id="camera-status">Ready</div>
+            </div>
+        </div>
+        <div class="video-container">
+            <img id="stream" src="" >
+        </div>
+        <div class="status">
+            <h3>System Status</h3>
+            <div id="system-status">Loading...</div>
+        </div>
+    </div>
+    <script>
+        function setFramerate() {
+            const fps = document.getElementById('fps-select').value;
+            fetch(`/framerate?fps=${fps}`).then(response => {
+                if (response.ok) {
+                    document.getElementById('fps-status').innerText = `Current: ${fps} FPS`;
+                    updateSystemStatus();
+                } else { alert('Failed to set framerate'); }
+            }).catch(error => { console.error('Error:', error); });
+        }
+        let isStreaming = false;
+        function toggleStream() {
+            const streamBtn = document.getElementById('stream-btn');
+            const streamImg = document.getElementById('stream');
+
+            if (!isStreaming) {
+                // 启动stream
+                const streamUrl = `http://${window.location.hostname}:81/stream`;
+                streamImg.src = streamUrl;
+                streamImg.classList.add('show');
+                streamBtn.innerText = 'Stop Stream';
+                isStreaming = true;
+                document.getElementById('camera-status').innerText = 'Streaming...';
+            } else {
+                // 停止stream
+                streamImg.src = '';
+                streamImg.classList.remove('show');
+                streamBtn.innerText = 'Start Stream';
+                isStreaming = false;
+                document.getElementById('camera-status').innerText = 'Stream stopped';
+            }
+        }
+        function captureImage() {
+            fetch('/capture').then(response => response.blob()).then(blob => {
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url; a.download = `esp32-cam-${new Date().getTime()}.jpg`;
+                a.click(); window.URL.revokeObjectURL(url);
+                document.getElementById('camera-status').innerText = 'Image captured!';
+            }).catch(error => { alert('Capture failed'); });
+        }
+        function updateSystemStatus() {
+            fetch('/status').then(response => response.json()).then(data => {
+                document.getElementById('system-status').innerHTML = `
+                    <strong>Frame Rate:</strong> ${data.target_fps} FPS<br>
+                    <strong>Frame Size:</strong> ${data.framesize}<br>
+                    <strong>JPEG Quality:</strong> ${data.quality}<br>
+                    <strong>XCLK:</strong> ${data.xclk} MHz<br>
+                    <strong>Brightness:</strong> ${data.brightness}<br>
+                    <strong>Contrast:</strong> ${data.contrast}`;
+            }).catch(error => { console.error('Error:', error); });
+        }
+        function refreshStatus() { updateSystemStatus(); }
+        window.onload = function() {
+            updateSystemStatus();
+            setInterval(updateSystemStatus, 10000);
+        };
+    </script>
+</body>
+</html>
+)rawliteral";
+
 #if defined(ARDUINO_ARCH_ESP32) && defined(CONFIG_ARDUHAL_ESP_LOG)
 #include "esp32-hal-log.h"
 #endif
@@ -46,6 +163,10 @@ static const char *_STREAM_PART = "Content-Type: image/jpeg\r\nContent-Length: %
 
 httpd_handle_t stream_httpd = NULL;
 httpd_handle_t camera_httpd = NULL;
+
+// 帧率控制变量
+static int target_fps = 10;           // 默认10Hz
+static int frame_delay_ms = 100;      // 对应10Hz的延时
 
 typedef struct {
   size_t size;   //number of values used for filtering
@@ -287,6 +408,11 @@ static esp_err_t stream_handler(httpd_req_t *req) {
       "MJPG: %uB %ums (%.1ffps), AVG: %ums (%.1ffps)", (uint32_t)(_jpg_buf_len), (uint32_t)frame_time, 1000.0 / (uint32_t)frame_time, avg_frame_time,
       1000.0 / avg_frame_time
     );
+
+    // 帧率控制延时
+    if (frame_delay_ms > 0) {
+      vTaskDelay(pdMS_TO_TICKS(frame_delay_ms));
+    }
   }
 
 #if defined(LED_GPIO_NUM)
@@ -476,7 +602,8 @@ static esp_err_t status_handler(httpd_req_t *req) {
   p += sprintf(p, "\"hmirror\":%u,", s->status.hmirror);
   p += sprintf(p, "\"vflip\":%u,", s->status.vflip);
   p += sprintf(p, "\"dcw\":%u,", s->status.dcw);
-  p += sprintf(p, "\"colorbar\":%u", s->status.colorbar);
+  p += sprintf(p, "\"colorbar\":%u,", s->status.colorbar);
+  p += sprintf(p, "\"target_fps\":%d", target_fps);
 #if defined(LED_GPIO_NUM)
   p += sprintf(p, ",\"led_intensity\":%u", led_duty);
 #else
@@ -487,6 +614,66 @@ static esp_err_t status_handler(httpd_req_t *req) {
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
   return httpd_resp_send(req, json_response, strlen(json_response));
+}
+
+// 设置相机寄存器CLKRC来控制帧率
+static void set_camera_framerate_register(int fps) {
+  sensor_t *s = esp_camera_sensor_get();
+  if (s != NULL) {
+    uint8_t clkrc_value;
+    switch (fps) {
+      case 3:  clkrc_value = 0x87; break;  // 1/8分频
+      case 5:  clkrc_value = 0x85; break;  // 1/6分频
+      case 10: clkrc_value = 0x83; break;  // 1/4分频，默认
+      case 15: clkrc_value = 0x81; break;  // 1/2分频
+      case 30: clkrc_value = 0x80; break;  // 无分频
+      default: clkrc_value = 0x83; break;  // 默认10Hz
+    }
+    s->set_reg(s, 0x11, 0xFF, clkrc_value);  // CLKRC寄存器
+    log_i("Set camera CLKRC register to 0x%02X for %d FPS", clkrc_value, fps);
+  }
+}
+
+// 帧率控制handler
+static esp_err_t framerate_handler(httpd_req_t *req) {
+  char *buf = NULL;
+  char fps_str[8];
+
+  if (parse_get(req, &buf) != ESP_OK) {
+    return ESP_FAIL;
+  }
+
+  if (httpd_query_key_value(buf, "fps", fps_str, sizeof(fps_str)) != ESP_OK) {
+    free(buf);
+    httpd_resp_send_404(req);
+    return ESP_FAIL;
+  }
+  free(buf);
+
+  int fps = atoi(fps_str);
+  if (fps < 1 || fps > 30) {
+    httpd_resp_send_500(req);
+    return ESP_FAIL;
+  }
+
+  target_fps = fps;
+  frame_delay_ms = 1000 / fps;
+
+  // 设置相机寄存器
+  set_camera_framerate_register(fps);
+
+  log_i("Set framerate to %d FPS (delay: %d ms)", target_fps, frame_delay_ms);
+
+  httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+  return httpd_resp_send(req, NULL, 0);
+}
+
+
+// 增强版界面handler
+static esp_err_t enhanced_index_handler(httpd_req_t *req) {
+  httpd_resp_set_type(req, "text/html");
+  httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+  return httpd_resp_send(req, enhanced_index_html, strlen(enhanced_index_html));
 }
 
 static esp_err_t xclk_handler(httpd_req_t *req) {
@@ -814,6 +1001,32 @@ void startCameraServer() {
 #endif
   };
 
+  httpd_uri_t framerate_uri = {
+    .uri = "/framerate",
+    .method = HTTP_GET,
+    .handler = framerate_handler,
+    .user_ctx = NULL
+#ifdef CONFIG_HTTPD_WS_SUPPORT
+    ,
+    .is_websocket = true,
+    .handle_ws_control_frames = false,
+    .supported_subprotocol = NULL
+#endif
+  };
+
+  httpd_uri_t enhanced_index_uri = {
+    .uri = "/enhanced",
+    .method = HTTP_GET,
+    .handler = enhanced_index_handler,
+    .user_ctx = NULL
+#ifdef CONFIG_HTTPD_WS_SUPPORT
+    ,
+    .is_websocket = true,
+    .handle_ws_control_frames = false,
+    .supported_subprotocol = NULL
+#endif
+  };
+
   ra_filter_init(&ra_filter, 20);
 
   log_i("Starting web server on port: '%d'", config.server_port);
@@ -829,6 +1042,8 @@ void startCameraServer() {
     httpd_register_uri_handler(camera_httpd, &greg_uri);
     httpd_register_uri_handler(camera_httpd, &pll_uri);
     httpd_register_uri_handler(camera_httpd, &win_uri);
+    httpd_register_uri_handler(camera_httpd, &framerate_uri);
+    httpd_register_uri_handler(camera_httpd, &enhanced_index_uri);
   }
 
   config.server_port += 1;

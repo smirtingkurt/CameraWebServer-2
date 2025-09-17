@@ -16,6 +16,9 @@ void startCameraServer();
 void setupLedFlash();
 
 void setup() {
+  // 降低CPU频率到80MHz以节省功耗
+  setCpuFrequencyMhz(80);
+
   Serial.begin(115200);
   Serial.setDebugOutput(true);
   Serial.println();
@@ -39,22 +42,22 @@ void setup() {
   config.pin_sccb_scl = SIOC_GPIO_NUM;
   config.pin_pwdn = PWDN_GPIO_NUM;
   config.pin_reset = RESET_GPIO_NUM;
-  config.xclk_freq_hz = 20000000;
-  config.frame_size = FRAMESIZE_UXGA;
+  config.xclk_freq_hz = 10000000;
+  config.frame_size = FRAMESIZE_VGA;  // 使用VGA分辨率(640x480)以降低功耗
   config.pixel_format = PIXFORMAT_JPEG;  // for streaming
   //config.pixel_format = PIXFORMAT_RGB565; // for face detection/recognition
   config.grab_mode = CAMERA_GRAB_WHEN_EMPTY;
   config.fb_location = CAMERA_FB_IN_PSRAM;
-  config.jpeg_quality = 12;
+  config.jpeg_quality = 15;  // 提高JPEG质量值以降低处理负载
   config.fb_count = 1;
 
   // if PSRAM IC present, init with UXGA resolution and higher JPEG quality
   //                      for larger pre-allocated frame buffer.
   if (config.pixel_format == PIXFORMAT_JPEG) {
     if (psramFound()) {
-      config.jpeg_quality = 10;
-      config.fb_count = 2;
-      config.grab_mode = CAMERA_GRAB_LATEST;
+      config.jpeg_quality = 15;  // 平衡质量和功耗
+      config.fb_count = 1;       // 使用单缓冲区以节省内存和功耗
+      config.grab_mode = CAMERA_GRAB_WHEN_EMPTY;
     } else {
       // Limit the frame size when PSRAM is not available
       config.frame_size = FRAMESIZE_SVGA;
@@ -87,9 +90,9 @@ void setup() {
     s->set_brightness(s, 1);   // up the brightness just a bit
     s->set_saturation(s, -2);  // lower the saturation
   }
-  // drop down frame size for higher initial frame rate
+  // 设置为VGA分辨率以平衡质量和性能
   if (config.pixel_format == PIXFORMAT_JPEG) {
-    s->set_framesize(s, FRAMESIZE_QVGA);
+    s->set_framesize(s, FRAMESIZE_VGA);
   }
 
 #if defined(CAMERA_MODEL_M5STACK_WIDE) || defined(CAMERA_MODEL_M5STACK_ESP32CAM)
@@ -107,7 +110,7 @@ void setup() {
 #endif
 
   WiFi.begin(ssid, password);
-  WiFi.setSleep(false);
+  WiFi.setSleep(WIFI_PS_MAX_MODEM);  // 启用最大省电模式
 
   Serial.print("WiFi connecting");
   while (WiFi.status() != WL_CONNECTED) {
